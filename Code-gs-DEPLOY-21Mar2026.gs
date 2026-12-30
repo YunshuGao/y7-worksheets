@@ -17,7 +17,7 @@
  * 3. Paste this file (replace old Code.gs)
  * 4. The script auto-creates Teachers + CommentBank tabs on first use
  * 5. Add yourself to the Teachers tab:
- *      Passcode: gao2026 | DisplayName: Ms Gao | Classes: 7ECE,7ECI,7TECJ,8TECI
+ *      Passcode: (choose-your-own) | DisplayName: Ms Gao | Classes: 7ECE,7ECI,7TECJ,8TECI
  * 6. Deploy > Manage deployments > edit existing > bump version > Deploy
  * 7. No changes needed in submission.js or Write-It-Right.html
  *
