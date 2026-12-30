@@ -63,40 +63,12 @@
     injectFeedbackCoach();
     restoreCachedName();
 
-    if (APPS_SCRIPT_URL && config.getStudentName()) {
-      checkForFeedback();
-    }
-
     retryPendingSubmission();
 
     window.addEventListener('online', function () { updateOnlineStatus(true); retryPendingSubmission(); });
     window.addEventListener('offline', function () { updateOnlineStatus(false); });
     updateOnlineStatus(navigator.onLine);
 
-    // Re-check feedback when student fills in name (may not be available at init time)
-    var _feedbackChecked = !!(APPS_SCRIPT_URL && config.getStudentName());
-    if (!_feedbackChecked) {
-      var _nameEl = document.getElementById('f-name') || document.getElementById('studentName');
-      var _classEl = document.getElementById('f-class') || document.getElementById('studentClass');
-      function _tryFeedbackCheck() {
-        if (_feedbackChecked) return;
-        if (config.getStudentName() && config.getStudentClass()) {
-          _feedbackChecked = true;
-          checkForFeedback();
-        }
-      }
-      if (_nameEl) _nameEl.addEventListener('blur', _tryFeedbackCheck);
-      if (_classEl) _classEl.addEventListener('change', _tryFeedbackCheck);
-    }
-
-    // Expose a global function so Write-It-Right.html can re-trigger feedback check
-    // after loadAll() populates the name field (which happens AFTER initSubmission)
-    window._submissionFeedbackCheck = function() {
-      if (!_feedbackChecked && config.getStudentName() && config.getStudentClass()) {
-        _feedbackChecked = true;
-        checkForFeedback();
-      }
-    };
   };
 
   // ===== STYLES =====
@@ -501,45 +473,8 @@
   }
 
   // ===== FEEDBACK CHECK =====
-  function checkForFeedback() {
-    var name = config.getStudentName();
-    var cls = config.getStudentClass();
-    if (!name || !cls || !APPS_SCRIPT_URL) return;
-
-    var url = APPS_SCRIPT_URL + '?action=feedback' +
-      '&name=' + encodeURIComponent(name) +
-      '&class=' + encodeURIComponent(cls) +
-      '&ws=' + encodeURIComponent(config.storageKey);
-
-    fetch(url, { method: 'GET' })
-      .then(function (r) { return r.json(); })
-      .then(function (result) {
-        if (result && result.hasFeedback) {
-          var rawText = result.feedbackText || '';
-          var isRevision = rawText.indexOf('[REVISION]') === 0;
-          var cleanText = isRevision ? rawText.replace('[REVISION] ', '').replace('[REVISION]', '') : rawText;
-          feedbackData = { text: cleanText, date: result.feedbackDate, revision: isRevision };
-
-          // Check if this is new feedback (different from what we last saw)
-          var lastSeenFb = null;
-          try { lastSeenFb = localStorage.getItem(config.storageKey + '-fb-last-seen'); } catch (e) {}
-
-          if (lastSeenFb !== result.feedbackText) {
-            // New or updated feedback
-            feedbackState = 'new';
-            saveFbState();
-            // Clear old checklist
-            try { sessionStorage.removeItem(config.storageKey + '-fb-checks'); } catch (e) {}
-          }
-
-          // Save what we've seen
-          try { localStorage.setItem(config.storageKey + '-fb-last-seen', result.feedbackText); } catch (e) {}
-
-          updateTriggerAppearance();
-        }
-      })
-      .catch(function () { /* silently fail */ });
-  }
+  // Switched off: it fetched a student's feedback by name and class, and anyone
+  // can type those.
 
   // ===== SUBMISSION =====
   function handleSubmit() {

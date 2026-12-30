@@ -839,10 +839,11 @@ body.fade-none .scaffold-partial { display: none; }
 <!-- Hidden band badge (used by JS setBand function) -->
 <span class="band-badge" id="bandBadge" style="display:none;">Not assessed yet</span>
 
-<!-- Action Bar (Row 2: Submit + Cloud Status) -->
+<!-- Action Bar (Row 2: Submit + Save Status) -->
 <div class="action-bar" id="actionBar">
-  <span class="ab-cloud" id="cloudSaveStatus">&#9729;&#65039; Auto-saving to cloud</span>
+  <span class="ab-cloud" id="saveStatus">&#128190; Saved on this computer</span>
   <span style="flex:1;"></span>
+  <button class="ab-secondary" onclick="openSaveModal()" title="Carry on from a different computer" style="color:#157a6e; border-color:#157a6e;">&#128190; Save / Load</button>
   <button class="ab-secondary" onclick="confirmReset()" title="Start over" style="color:#c0392b; border-color:#e0b0b0;">Reset</button>
 </div>
 
@@ -879,7 +880,7 @@ body.fade-none .scaffold-partial { display: none; }
     </div>
     <div style="margin-top:12px; background:#e8f5e9; border-left:4px solid #1a8a7d; border-radius:0 8px 8px 0; padding:12px 16px;">
       <strong style="color:#1a8a7d;">&#128190; Your work saves automatically!</strong><br>
-      <span style="font-size:0.9rem;">Your work is <strong>saved to the cloud automatically</strong> as you type. Next lesson, just type your <strong>name</strong> and select your <strong>class</strong> — your work will be restored automatically, even on a different computer! &#9989;</span>
+      <span style="font-size:0.9rem;">It is saved <strong>on this computer</strong> as you type. To carry on from a different computer, click <strong>Save / Load</strong>, copy your save code and keep it somewhere safe. When you are ready, click <strong>Submit to Teacher</strong> to send your work.</span>
     </div>
   </div>
 
@@ -2828,7 +2829,7 @@ body.fade-none .scaffold-partial { display: none; }
 
 <script>
 /* ========== DATA STORE ========== */
-const APP_VERSION = '2.5.0'; // increment on each deploy to track cache issues
+const APP_VERSION = '2.6.0'; // increment on each deploy to track cache issues
 const STORAGE_KEY = 'y7wir-data';
 
 // === STORAGE DIAGNOSTIC — detect if browser is blocking storage ===
@@ -2881,9 +2882,9 @@ let appData = {
 };
 
 /* ========== PERSISTENCE ========== */
-var BACKUP_URL = 'https://script.google.com/macros/s/AKfycbwq7dx3INqCCVukx2Xvufi8ak_d-WwwExG-R1zlGO2-JE2bTFGX66w2LaGVskAuF6_K6g/exec';
-var _backupTimer = null;
-var _lastBackupJson = '';
+// Work stays in this browser. The page never looks work up by name and class,
+// because anyone can type those. Work leaves the browser only when the student
+// clicks Submit to Teacher (submission.js) or copies a save code.
 
 function saveAll() {
   appData.studentName = document.getElementById('studentName').value;
@@ -2895,10 +2896,7 @@ function saveAll() {
   try { sessionStorage.setItem(STORAGE_KEY, json); ssOk = true; } catch(e) { console.warn('[WIR] sessionStorage BLOCKED:', e); }
   console.log('[WIR] saveAll — LS:' + lsOk + ' SS:' + ssOk + ' size:' + json.length + ' name:' + appData.studentName);
   updatePrintFields();
-  // Remember name/class in a cookie so we can auto-restore next session
-  _rememberStudent(appData.studentName, appData.studentClass);
-  // Throttled server backup
-  _scheduleBackup();
+  _showSaveStatus(lsOk || ssOk);
 }
 
 /* ── Periodic auto-save: catches ALL changes every 2 seconds ── */
@@ -2920,7 +2918,6 @@ setInterval(function() {
     _lastPeriodicJson = json;
     try { localStorage.setItem(STORAGE_KEY, json); } catch(e) {}
     try { sessionStorage.setItem(STORAGE_KEY, json); } catch(e) {}
-    _rememberStudent(currentName, currentClass);
   }
 }, 2000);
 
@@ -2937,141 +2934,14 @@ document.addEventListener('DOMContentLoaded', function() {
   }
 });
 
-/* ── Cookie helpers (cookies often survive Chromebook wipes) ── */
-function _rememberStudent(name, cls) {
-  if (!name || !cls) return;
-  try {
-    var val = encodeURIComponent(name) + '|' + encodeURIComponent(cls);
-    document.cookie = 'y7wir_student=' + val + ';path=/;max-age=31536000;SameSite=Lax';
-  } catch(e) {}
-}
-function _getRememberedStudent() {
-  try {
-    var m = document.cookie.match(/y7wir_student=([^;]+)/);
-    if (!m) return null;
-    var parts = m[1].split('|');
-    return { name: decodeURIComponent(parts[0]), cls: decodeURIComponent(parts[1]) };
-  } catch(e) { return null; }
-}
-
-/* ── Throttled server backup (silent, never blocks the student) ── */
-function _scheduleBackup() {
-  // Debounce: save 1 second after last change (not 5 sec — too slow, causes data loss on refresh)
-  if (_backupTimer) clearTimeout(_backupTimer);
-  _backupTimer = setTimeout(_doBackup, 1000);
-}
-
-function _buildPayload() {
-  var name = (appData.studentName || '').trim();
-  var cls = (appData.studentClass || '').trim();
-  if (!name || !cls) return null;
-  return JSON.stringify({
-    action: 'submit',
-    studentName: name,
-    studentClass: cls,
-    worksheetId: 'y7wir-data',
-    worksheetTitle: 'Write It Right',
-    subject: 'technology',
-    data: appData
-  });
-}
-
-function _doBackup() {
-  var payloadStr = _buildPayload();
-  if (!payloadStr) return;
-  if (payloadStr === _lastBackupJson) return; // nothing changed
-  _lastBackupJson = payloadStr;
-  _showSaveStatus('saving');
-  fetch(BACKUP_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain' },
-    body: payloadStr,
-    redirect: 'follow'
-  }).then(function(r) {
-    if (r.ok) _showSaveStatus('saved');
-    else _showSaveStatus('error');
-  }).catch(function() { _showSaveStatus('error'); });
-}
-
-/* ── Visual auto-save indicator (uses #cloudSaveStatus in action bar) ── */
-var _saveStatusTimer = null;
-function _showSaveStatus(state) {
-  var el = document.getElementById('cloudSaveStatus');
+/* ── Tell the student if this browser refuses to save (uses #saveStatus) ── */
+function _showSaveStatus(ok) {
+  var el = document.getElementById('saveStatus');
   if (!el) return;
-  if (state === 'saving') {
-    el.textContent = '☁️ Saving...';
-    el.style.background = 'rgba(52,152,219,0.15)';
-    el.style.color = '#2980b9';
-  } else if (state === 'saved') {
-    el.textContent = '☁️ Saved ✓';
-    el.style.background = 'rgba(46,204,113,0.15)';
-    el.style.color = '#27ae60';
-    if (_saveStatusTimer) clearTimeout(_saveStatusTimer);
-    _saveStatusTimer = setTimeout(function() {
-      el.textContent = '☁️ Auto-saving to cloud';
-      el.style.background = 'rgba(46,204,113,0.15)';
-      el.style.color = '#27ae60';
-    }, 3000);
-  } else {
-    el.textContent = '⚠️ Save failed — will retry';
-    el.style.background = 'rgba(231,76,60,0.15)';
-    el.style.color = '#c0392b';
-    if (_saveStatusTimer) clearTimeout(_saveStatusTimer);
-    _saveStatusTimer = setTimeout(function() {
-      el.textContent = '☁️ Auto-saving to cloud';
-      el.style.background = 'rgba(46,204,113,0.15)';
-      el.style.color = '#27ae60';
-    }, 5000);
-  }
+  el.textContent = ok ? '💾 Saved on this computer' : '⚠️ Not saved. Click Save / Load and copy your code';
+  el.style.background = ok ? '' : 'rgba(231,76,60,0.15)';
+  el.style.color = ok ? '' : '#c0392b';
 }
-
-/* ── Save on page close / tab switch ── */
-window.addEventListener('beforeunload', function() {
-  // CRITICAL: Save on page close/refresh — this is the last chance to save
-  // sendBeacon CANNOT follow Apps Script 302 redirects, so we use fetch+keepalive
-  if (_backupTimer) clearTimeout(_backupTimer);
-  var payloadStr = _buildPayload();
-  if (!payloadStr) return;
-  if (payloadStr === _lastBackupJson) return; // already saved
-  try {
-    // fetch with keepalive: true survives page unload AND follows redirects
-    fetch(BACKUP_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain' },
-      body: payloadStr,
-      redirect: 'follow',
-      keepalive: true
-    }).catch(function() {});
-    _lastBackupJson = payloadStr;
-  } catch(e) {
-    // Absolute last resort: sendBeacon (may not work with Apps Script redirects)
-    try {
-      navigator.sendBeacon(BACKUP_URL, new Blob([payloadStr], {type: 'text/plain'}));
-    } catch(e2) {}
-  }
-});
-// Also backup when tab becomes hidden (student switches tabs)
-document.addEventListener('visibilitychange', function() {
-  if (document.visibilityState === 'hidden') {
-    if (_backupTimer) clearTimeout(_backupTimer);
-    _doBackup();
-  }
-});
-// pagehide is more reliable than beforeunload on mobile/Chromebook
-window.addEventListener('pagehide', function() {
-  if (_backupTimer) clearTimeout(_backupTimer);
-  var payloadStr = _buildPayload();
-  if (!payloadStr || payloadStr === _lastBackupJson) return;
-  try {
-    fetch(BACKUP_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain' },
-      body: payloadStr,
-      redirect: 'follow',
-      keepalive: true
-    }).catch(function() {});
-  } catch(e) {}
-});
 
 function loadAll() {
   // Try localStorage first, fall back to sessionStorage (survives refresh even if localStorage is blocked)
@@ -4517,18 +4387,6 @@ document.addEventListener('DOMContentLoaded', function() {
   initWordSort();
   initJigsaw();
   restoreQuizStates();
-
-  // Re-trigger feedback check AFTER loadAll() has populated the name field
-  // (initSubmission runs before DOMContentLoaded, so name is empty at that point)
-  if (typeof _submissionFeedbackCheck === 'function') {
-    _submissionFeedbackCheck();
-  } else {
-    // Fallback: dispatch a change event on the class field to trigger the listener in submission.js
-    var clsField = document.getElementById('studentClass');
-    if (clsField && clsField.value) {
-      clsField.dispatchEvent(new Event('change'));
-    }
-  }
 });
 </script>
 
@@ -4584,101 +4442,8 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 </script>
 
-<!-- Server Restore: recover student work if localStorage is empty -->
-<script>
-(function() {
-  var restoreAttempted = false;
-  var statusEl = null;
-
-  function showRestoreStatus(msg) {
-    if (!statusEl) {
-      statusEl = document.createElement('div');
-      statusEl.style.cssText = 'position:fixed;top:60px;left:50%;transform:translateX(-50%);background:#1a7f64;color:#fff;padding:10px 20px;border-radius:8px;z-index:9999;font-size:14px;box-shadow:0 4px 12px rgba(0,0,0,0.3);transition:opacity 0.5s;';
-      document.body.appendChild(statusEl);
-    }
-    statusEl.textContent = msg;
-    statusEl.style.opacity = '1';
-  }
-  function hideRestoreStatus() {
-    if (statusEl) {
-      statusEl.style.opacity = '0';
-      setTimeout(function() { if (statusEl) statusEl.remove(); statusEl = null; }, 600);
-    }
-  }
-
-  function doRestore(name, cls) {
-    if (restoreAttempted) return;
-    if (!name || !cls) return;
-
-    // Only restore if current data is mostly empty
-    var completed = 0;
-    for (var i = 1; i <= 8; i++) { if (appData.moduleCompleted && appData.moduleCompleted[i]) completed++; }
-    if (completed > 0) { restoreAttempted = true; return; }
-
-    restoreAttempted = true;
-    showRestoreStatus('🔄 Looking for your saved work...');
-
-    fetch(BACKUP_URL + '?action=restore&name=' + encodeURIComponent(name) + '&class=' + encodeURIComponent(cls))
-      .then(function(r) { return r.json(); })
-      .then(function(result) {
-        if (result.found && result.modulesCompleted > 0) {
-          showRestoreStatus('✅ Found your work! Restoring ' + result.modulesCompleted + ' modules...');
-          appData = { ...appData, ...result.data };
-          appData.studentName = name;
-          appData.studentClass = cls;
-          document.getElementById('studentName').value = name;
-          document.getElementById('studentClass').value = cls;
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
-          updatePrintFields();
-          loadAll();
-          restoreQuizStates();
-          _lastBackupJson = JSON.stringify(appData); // prevent immediate re-backup
-          setTimeout(function() {
-            showRestoreStatus('✅ Welcome back, ' + name.split(' ')[0] + '! Your ' + result.modulesCompleted + ' completed modules have been restored.');
-            setTimeout(hideRestoreStatus, 4000);
-          }, 500);
-        } else {
-          hideRestoreStatus();
-        }
-      })
-      .catch(function() { hideRestoreStatus(); });
-  }
-
-  // === AUTO-RESTORE from cookie (handles Chromebook localStorage wipe) ===
-  var remembered = _getRememberedStudent();
-  var hasLocalData = false;
-  try {
-    var ld = localStorage.getItem(STORAGE_KEY);
-    if (ld) {
-      var parsed = JSON.parse(ld);
-      for (var i = 1; i <= 8; i++) { if (parsed.moduleCompleted && parsed.moduleCompleted[i]) { hasLocalData = true; break; } }
-    }
-  } catch(e) {}
-
-  if (remembered && remembered.name && remembered.cls && !hasLocalData) {
-    // We know who this student is (from cookie) and localStorage is empty → auto-restore
-    setTimeout(function() { doRestore(remembered.name, remembered.cls); }, 500);
-  }
-
-  // === MANUAL RESTORE when student enters name+class ===
-  var clsEl = document.getElementById('studentClass');
-  var origOnchange = clsEl.onchange;
-  clsEl.onchange = function(e) {
-    if (origOnchange) origOnchange.call(this, e);
-    var name = (document.getElementById('studentName').value || '').trim();
-    var cls = (document.getElementById('studentClass').value || '').trim();
-    if (name && cls) setTimeout(function() { doRestore(name, cls); }, 300);
-  };
-  document.getElementById('studentName').addEventListener('blur', function() {
-    var name = (document.getElementById('studentName').value || '').trim();
-    var cls = (document.getElementById('studentClass').value || '').trim();
-    if (name && cls) setTimeout(function() { doRestore(name, cls); }, 300);
-  });
-})();
-</script>
-
 <!-- Submission System -->
-<script src="submission.js?v=2.5.0"></script>
+<script src="submission.js?v=2.6.0"></script>
 <script>
 try {
   initSubmission({
@@ -4700,6 +4465,6 @@ try {
 } catch(e) { console.warn('Submission system not available:', e.message); }
 </script>
 <div style="text-align:center;padding:20px;font-size:11px;color:#aaa;margin-top:40px;" id="versionFooter"></div>
-<script>document.getElementById('versionFooter').textContent = 'Write It Right v' + APP_VERSION + ' • Cloud auto-save enabled';</script>
+<script>document.getElementById('versionFooter').textContent = 'Write It Right v' + APP_VERSION + ' • Saved on this computer';</script>
 </body>
 </html>
